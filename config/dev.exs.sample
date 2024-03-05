@@ -1,0 +1,9 @@
+use Mix.Config
+
+
+config :hive_brain,
+  http_port: 8083,
+  ssl_enabled: false,
+  ssl_cert_file:"/etc/hive_brain/certs/server.crt",
+  ssl_key_file: "/etc/hive_brain/certs/server.key",
+  dhparam_file: "/etc/hive_brain/certs/dhparam.pem"
