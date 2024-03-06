@@ -3,7 +3,12 @@ defmodule HiveBrain.WorkersRepo do
   use GenServer
 
   alias HiveBrain.MessageQueue
-  @server_name WorkersRepo
+  @server_name :workers_repo
+
+  defmodule WorkerState do
+    defstruct ref: nil, pid: nil, role: 'none', busy: false
+  end
+
 
   def start_link() do
     GenServer.start_link(__MODULE__, :ok, name: @server_name)
@@ -13,8 +18,8 @@ defmodule HiveBrain.WorkersRepo do
     GenServer.call(@server_name, {:register_worker, pid, role})
   end
 
-  def send_message(message, role) do
-    GenServer.call(@server_name, {:send_message, message, role})
+  def notify_message_available(role) do
+    GenServer.call(@server_name, {:notify_message_available, role})
   end
 
   def forward_response(worker_ref, message) do
@@ -29,50 +34,92 @@ defmodule HiveBrain.WorkersRepo do
     {:ok, state}
   end
 
-
-  def handle_call({:send_message, message, role}, _from, state) do
+  defp pop_message_if_free_worker(role, state) do
     case Enum.find_index(state.workers, fn w -> w.busy == false && w.role == role end) do
-      nil -> {:reply, :busy, state}
+      nil -> {:busy, state}
       index ->
         worker = Enum.at(state.workers, index)
-        worker = %{worker | busy: true}
+
+        # Forward a new message or set the state as not busy
+        worker = pop_message(worker)
+
         workers = List.replace_at(state.workers, index, worker)
         state = %{state | workers: workers}
+        {:ok, state}
+    end
 
+  end
+
+  defp pop_message(worker) do
+    case MessageQueue.pop_message(worker.role, worker.ref) do
+      :empty -> %{worker | busy: false}
+      {:ok, message} ->
         send worker.pid, {:send_message, message}
-        {:reply, {:ok, worker.ref}, state}
+        worker
     end
   end
 
-  def handle_call({:forward_response, worker_ref, message}, _from, state) do
-    case Enum.find_index(state.workers, fn w -> w.ref == worker_ref end) do
-      nil -> {:reply, :error, state}
-      index ->
-        MessageQueue.pop_response(worker_ref, message)
-
-        worker = Enum.at(state.workers, index)
-        worker = %{worker | busy: false}
-        workers = List.replace_at(state.workers, index, worker)
-        state = %{state | workers: workers}
-        {:reply, :ok, state}
-    end
-
-  end
+  # Register and unregister workers
+  #----------------------------------------------------------------------
 
   def handle_call({:register_worker, pid, role}, _from, state) do
     Lager.info("registering worker")
     ref = Process.monitor(pid)
-    workers = state.workers
-    workers = [%{ref: ref, pid: pid, role: role, busy: false} | workers]
+    worker = %WorkerState{ref: ref, pid: pid, role: role}
+
+    # Forward a new message or set the state as not busy
+    worker = pop_message(worker)
+
+    workers = [worker | state.workers]
     state = %{state | workers: workers}
     {:reply, {:ok, ref}, state}
   end
 
-
+  # Calleed when the worker is disconnected
   def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
     Lager.info("unregistering worker")
-    workers = Enum.filter(state.workers, fn w -> w.ref != ref end)
+    index = Enum.find_index(state.workers, fn w -> w.ref == ref end)
+    worker = Enum.at(state.workers, index)
+    workers = List.delete_at(state.workers, index)
     state = %{state | workers: workers}
+
+    case MessageQueue.worker_disconnected(ref) do
+      :not_found -> {:noreply, state}
+      :found -> {:noreply, state, {:continue, {:pop_messages, worker.role}}}
+    end
     {:noreply, state}
   end
+
+
+  def handle_call({:notify_message_available, role}, _from, state) do
+    {reply, state} = pop_message_if_free_worker(role, state)
+    {:reply, reply, state}
+  end
+
+  def handle_call({:forward_response, worker_ref, response}, _from, state) do
+    case Enum.find_index(state.workers, fn w -> w.ref == worker_ref end) do
+      nil -> {:reply, :error, state}
+      index ->
+        MessageQueue.push_response(worker_ref, response)
+        worker = Enum.at(state.workers, index)
+
+        # Forward a new message or set the state as not busy
+        worker = pop_message(worker)
+
+        workers = List.replace_at(state.workers, index, worker)
+        state = %{state | workers: workers}
+        {:reply, :ok, state}
+    end
+  end
+
+
+  def handle_continue({:pop_messages, role}, state) do
+    {_reply, state} = pop_message_if_free_worker(role, state)
+    {:noreply, state}
+  end
+
+  def terminate(reason, state) do
+    Lager.info "Workers repo terminated with reason: #{inspect reason}"
+  end
+
 end
