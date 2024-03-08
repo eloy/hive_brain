@@ -2,10 +2,10 @@ defmodule HiveBrain.MessageQueue do
   require Lager
   use GenServer
 
-  alias HiveBrain.WorkersRepo
+  alias HiveBrain.{WorkersRepo, UsersRepo}
 
   defmodule MessageState do
-    defstruct message: nil, role: nil, sent: false, sender_pid: nil, worker_ref: nil
+    defstruct id: nil, message: nil, response: nil, role: nil, ts: nil, sent: false, user_id: nil, worker_ref: nil
   end
 
   @server_name :message_queue
@@ -14,8 +14,8 @@ defmodule HiveBrain.MessageQueue do
     GenServer.start_link(__MODULE__, :ok, name: @server_name)
   end
 
-  def push_message(message, role, sender_pid) do
-    GenServer.call(@server_name, {:push_message, message, role, sender_pid})
+  def push_message(message, role, user_id) do
+    GenServer.call(@server_name, {:push_message, message, role, user_id})
     WorkersRepo.notify_message_available(role)
     :ok
   end
@@ -23,7 +23,6 @@ defmodule HiveBrain.MessageQueue do
   def pop_message(role, worker_ref) do
     GenServer.call(@server_name, {:pop_message, role, worker_ref})
   end
-
 
   def push_response(worker_ref, response) do
     GenServer.call(@server_name, {:push_response, worker_ref, response})
@@ -37,15 +36,14 @@ defmodule HiveBrain.MessageQueue do
   #----------------------------------------------------------------------
 
   def init(:ok) do
-    state = %{queue: []}
+    state = %{queue: [], next_id: 1}
     {:ok, state}
   end
 
-
-  def handle_call({:push_message, message, role, sender_pid}, _from, state) do
-    message_state = %MessageState{message: message, role: role, sender_pid: sender_pid}
+  def handle_call({:push_message, message, role, user_id}, _from, state) do
+    message_state = %MessageState{id: state.next_id, message: message, role: role, user_id: user_id, ts: System.os_time(:second)}
     queue = [message_state | state.queue]
-    state = %{state | queue: queue}
+    state = %{state | queue: queue, next_id: state.next_id + 1}
     {:reply, :ok, state}
   end
 
@@ -62,16 +60,40 @@ defmodule HiveBrain.MessageQueue do
     end
   end
 
+  def handle_info({:pop_responses, user_id}, state) do
+    messages = Enum.filter(state.queue, fn m -> m.user_id == user_id && m.response != nil end)
+    state = Enum.reduce(messages, state, fn(message, state) ->
+      case UsersRepo.forward_response(message.user_id, message.response) do
+        :not_found -> state
+        :ok ->
+          index = Enum.find_index(state.queue, fn m -> m.id == message.id end)
+          queue = List.delete_at(state.queue, index)
+          state = %{state | queue: queue}
+          state
+      end
+    end
+    )
+    {:noreply, state}
+  end
+
 
   def handle_call({:push_response, worker_ref, response}, _from, state) do
     case Enum.find_index(state.queue, fn m -> m.worker_ref == worker_ref end) do
       nil -> {:reply, :error, state}
       index ->
         message_state = Enum.at(state.queue, index)
-        send(message_state.sender_pid, {:response, response})
-        queue = List.delete_at(state.queue, index)
-        state = %{state | queue: queue}
-        {:reply, :ok, state}
+
+        case UsersRepo.forward_response(message_state.user_id, response) do
+          :ok ->
+            queue = List.delete_at(state.queue, index)
+            state = %{state | queue: queue}
+            {:reply, :ok, state}
+          :not_found ->
+            message_state = %{message_state | response: response}
+            queue = List.replace_at(state.queue, index, message_state)
+            state = %{state | queue: queue}
+            {:reply, :ok, state}
+        end
     end
   end
 
@@ -87,7 +109,7 @@ defmodule HiveBrain.MessageQueue do
     end
   end
 
-  def terminate(reason, state) do
+  def terminate(reason, _state) do
     Lager.info "Messages Queue terminated with reason: #{inspect reason}"
   end
 

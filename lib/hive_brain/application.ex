@@ -11,6 +11,7 @@ defmodule HiveBrain.Application do
       {Task.Supervisor, name: HiveBrain.TaskSupervisor},
       HiveBrain.Router.worker,
       %{id: WorkersRepo, start: {HiveBrain.WorkersRepo, :start_link, []}},
+      %{id: UsersRepo, start: {HiveBrain.UsersRepo, :start_link, []}},
       %{id: MessageQueue, start: {HiveBrain.MessageQueue, :start_link, []}},
       %{id: WorkersListener, start: {HiveBrain.WorkersListener, :start, []}}
     ]

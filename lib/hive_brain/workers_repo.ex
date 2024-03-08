@@ -87,7 +87,6 @@ defmodule HiveBrain.WorkersRepo do
       :not_found -> {:noreply, state}
       :found -> {:noreply, state, {:continue, {:pop_messages, worker.role}}}
     end
-    {:noreply, state}
   end
 
 
@@ -118,7 +117,7 @@ defmodule HiveBrain.WorkersRepo do
     {:noreply, state}
   end
 
-  def terminate(reason, state) do
+  def terminate(reason, _state) do
     Lager.info "Workers repo terminated with reason: #{inspect reason}"
   end
 
