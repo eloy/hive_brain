@@ -41,10 +41,20 @@ defmodule HiveBrain.MessageQueue do
   end
 
   def handle_call({:push_message, message, role, user_id}, _from, state) do
-    message_state = %MessageState{id: state.next_id, message: message, role: role, user_id: user_id, ts: System.os_time(:second)}
-    queue = [message_state | state.queue]
-    state = %{state | queue: queue, next_id: state.next_id + 1}
-    {:reply, :ok, state}
+    # Check if there is other message queued for the same user to replace it
+    case Enum.find_index(state.queue, fn m -> m.sent == false && m.role == role && m.user_id == user_id end) do
+      nil ->
+        message_state = %MessageState{id: state.next_id, message: message, role: role, user_id: user_id, ts: System.os_time(:second)}
+        queue = [message_state | state.queue]
+        state = %{state | queue: queue, next_id: state.next_id + 1}
+        {:reply, :ok, state}
+      index ->
+        message_state = Enum.at(state.queue, index)
+        message_state = %{message_state | message: message}
+        queue = List.replace_at(state.queue, index, message_state)
+        state = %{state | queue: queue}
+        {:reply, :ok, state}
+    end
   end
 
 
