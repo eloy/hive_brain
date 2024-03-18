@@ -28,3 +28,4 @@ chat_frontend-*.tar
 # customizations
 /log/
 /config/*.exs
+/config/*.yml
