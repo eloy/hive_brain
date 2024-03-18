@@ -6,15 +6,19 @@ defmodule HiveBrain.UsersRepo do
   @server_name :users_repo
 
   defmodule UserState do
-    defstruct ref: nil, pid: nil, user_id: nil
+    defstruct user_id: nil, source: nil
   end
 
   def start_link() do
     GenServer.start_link(__MODULE__, :ok, name: @server_name)
   end
 
-  def register_user(pid, user_id) do
-    GenServer.call(@server_name, {:register_user, pid, user_id})
+  def register_user(user_id, source) do
+    GenServer.call(@server_name, {:register_user, user_id, source})
+  end
+
+  def unregister_user(user_id) do
+    GenServer.call(@server_name, {:unregister_user, user_id})
   end
 
   def forward_response(user_id, response) do
@@ -32,15 +36,25 @@ defmodule HiveBrain.UsersRepo do
     # Register and unregister users
   #----------------------------------------------------------------------
 
-  def handle_call({:register_user, pid, user_id}, _from, state) do
-    Lager.info("registering user")
-    ref = Process.monitor(pid)
-    user = %UserState{ref: ref, pid: pid, user_id: user_id}
+  def handle_call({:register_user, user_id, source}, _from, state) do
+    Lager.info("registering user: #{user_id} #{inspect(source)}")
+    user = %UserState{user_id: user_id, source: source}
     users = [user | state.users]
     state = %{state | users: users}
 
     send :message_queue, {:pop_responses, user_id}
-    {:reply, {:ok, ref}, state}
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:unregister_user, user_id}, _from, state) do
+    case Enum.find_index(state.users, fn u -> u.user_id == user_id end) do
+      nil -> {:reply, :not_found, state}
+      index ->
+        Lager.info("unregistering user #{user_id}")
+        users = List.delete_at(state.users, index)
+        state = %{state | users: users}
+        {:reply, :ok, state}
+    end
   end
 
   def handle_call({:forward_response, user_id, response}, _from, state) do
@@ -48,21 +62,9 @@ defmodule HiveBrain.UsersRepo do
       nil -> {:reply, :not_found, state}
       index ->
         user = Enum.at(state.users, index)
-        send(user.pid, {:response, response})
+        HiveBrain.forward_response(response, user.source)
         {:reply, :ok, state}
     end
 
   end
-
-  # Calleed when the user is disconnected
-  def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
-    index = Enum.find_index(state.users, fn w -> w.ref == ref end)
-    user = Enum.at(state.users, index)
-    Lager.info("unregistering user #{user.user_id}")
-    users = List.delete_at(state.users, index)
-    state = %{state | users: users}
-    {:noreply, state}
-  end
-
-
 end

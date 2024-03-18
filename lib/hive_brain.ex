@@ -1,18 +1,23 @@
 defmodule HiveBrain do
-  @moduledoc """
-  Documentation for `HiveBrain`.
-  """
+  require Lager
 
-  @doc """
-  Hello world.
+  alias HiveBrain.{MessageQueue, UsersRepo}
 
-  ## Examples
+  def register_user(user_id, source) do
+    UsersRepo.register_user(user_id, source)
+  end
 
-      iex> HiveBrain.hello()
-      :world
+  def unregister_user(user_id) do
+    UsersRepo.unregister_user(user_id)
+  end
 
-  """
-  def hello do
-    :world
+  def forward_response(response, source) do
+    server = source.server
+    {module, method, params} = source.response_callback
+    :rpc.call server, module, method, [params, response]
+  end
+
+  def push_message(message, role, user_id) do
+    MessageQueue.push_message(message, role, user_id)
   end
 end

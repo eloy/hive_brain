@@ -14,7 +14,7 @@ defmodule HiveBrain.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger, :ssl, :lager, :cowboy, :plug, :poison, :edeliver],
+      extra_applications: [:logger, :ssl, :lager, :poison],
       mod: {HiveBrain.Application, []}
     ]
   end
@@ -24,12 +24,8 @@ defmodule HiveBrain.MixProject do
     [
       {:lager, github: "basho/lager", override: true},
       {:exlager, github: "khia/exlager"},
-      {:cowboy, "~> 2.6"},
-      {:plug, "~> 1.8"},
-      {:plug_cowboy, "~> 2.1"},
       {:poison, "~> 3.1"},
-      {:poolboy, "~> 1.5.1"},
-      {:edeliver, "~> 1.9.2"},
-      {:distillery, "~> 2.1.1", warn_missing: false}    ]
+      {:yaml_elixir, "~> 2.9"}
+    ]
   end
 end

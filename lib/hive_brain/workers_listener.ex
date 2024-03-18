@@ -1,10 +1,16 @@
 defmodule HiveBrain.WorkersListener do
+  use Task
   require Lager
 
-  def start() do
+  def start_link(config) do
+    Task.start_link(__MODULE__, :run, [config])
+  end
+
+
+  def run(config) do
     Lager.info "Starting the app"
-    port = Application.get_env(:hive_brain, :workers_port)
-    certs_root =  Application.get_env(:hive_brain, :certs_root)
+    port = config["workers_port"]
+    certs_root =  config["certs_root"]
     cert_file = "#{certs_root}/server_cert.pem"
     key_file = "#{certs_root}/server_cert.key"
 
