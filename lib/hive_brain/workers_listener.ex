@@ -10,7 +10,7 @@ defmodule HiveBrain.WorkersListener do
   def run(config) do
     Lager.info "Starting the app"
     port = config["workers_port"]
-    certs_root =  config["certs_root"]
+    certs_root = Application.get_env(:hive_brain, :certs_root)
     cert_file = "#{certs_root}/server_cert.pem"
     key_file = "#{certs_root}/server_cert.key"
 
