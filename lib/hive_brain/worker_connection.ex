@@ -65,7 +65,9 @@ defmodule HiveBrain.WorkerConnection do
         watchdog_ping(socket, state)
         connection_loop(socket, state)
 
-      {:send_message, message} ->
+      {:send_message, payload, user_id, message_id} ->
+        Lager.info "Sending message: #{inspect(payload)}"
+        message = %{action: :inference, message: payload, user_id: user_id, message_id: message_id}
         :ok = send_msg(socket, message)
         connection_loop(socket, state)
 
@@ -77,9 +79,9 @@ defmodule HiveBrain.WorkerConnection do
 
   defp handle_message(%{"action" => "ping"}, _socket, state), do: {:ok, state}
 
-  defp handle_message(msg=%{"action" => "response", "message" => message}, _socket, state) do
+  defp handle_message(msg=%{"action" => "response", "message" => message, "user_id" => user_id, "message_id" => message_id}, _socket, state) do
     # Lager.info "Response Received: #{inspect(message)}"
-    WorkersRepo.forward_response(state.ref, message)
+    WorkersRepo.forward_response(state.ref, message, user_id, message_id)
     {:ok, state}
   end
 

@@ -24,8 +24,8 @@ defmodule HiveBrain.MessageQueue do
     GenServer.call(@server_name, {:pop_message, role, worker_ref})
   end
 
-  def push_response(worker_ref, response) do
-    GenServer.call(@server_name, {:push_response, worker_ref, response})
+  def push_response(worker_ref, response, user_id, message_id) do
+    GenServer.call(@server_name, {:push_response, worker_ref, response, user_id, message_id})
   end
 
   def worker_disconnected(worker_ref) do
@@ -66,7 +66,8 @@ defmodule HiveBrain.MessageQueue do
         message_state = %{message_state | worker_ref: worker_ref, sent: true}
         queue = List.replace_at(state.queue, index, message_state)
         state = %{state | queue: queue}
-        {:reply, {:ok, message_state.message}, state}
+
+        {:reply, {:ok, message_state.message, message_state.user_id, message_state.id}, state}
     end
   end
 
@@ -87,18 +88,23 @@ defmodule HiveBrain.MessageQueue do
   end
 
 
-  def handle_call({:push_response, worker_ref, response}, _from, state) do
-    case Enum.find_index(state.queue, fn m -> m.worker_ref == worker_ref end) do
-      nil -> {:reply, :error, state}
-      index ->
-        message_state = Enum.at(state.queue, index)
-
-        case UsersRepo.forward_response(message_state.user_id, response) do
-          :ok ->
+  def handle_call({:push_response, worker_ref, response, user_id, message_id}, _from, state) do
+    case UsersRepo.forward_response(user_id, response) do
+      :ok ->
+        case Enum.find_index(state.queue, fn m -> m.id == message_id && m.user_id == user_id end) do
+          nil -> {:reply, :ok, state}
+          index ->
+            message_state = Enum.at(state.queue, index)
             queue = List.delete_at(state.queue, index)
             state = %{state | queue: queue}
             {:reply, :ok, state}
-          :not_found ->
+
+        end
+      :not_found ->
+        case Enum.find_index(state.queue, fn m -> m.id == message_id && m.user_id == user_id end) do
+          nil -> {:reply, :ok, state}
+          index ->
+            message_state = Enum.at(state.queue, index)
             message_state = %{message_state | response: response}
             queue = List.replace_at(state.queue, index, message_state)
             state = %{state | queue: queue}
