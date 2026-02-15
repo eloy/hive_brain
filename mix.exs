@@ -24,7 +24,7 @@ defmodule HiveBrain.MixProject do
     [
       {:lager, github: "basho/lager", override: true},
       {:exlager, github: "khia/exlager"},
-      {:poison, "~> 3.1"},
+      {:poison, "~> 6.0"},
       {:yaml_elixir, "~> 2.9"}
     ]
   end
