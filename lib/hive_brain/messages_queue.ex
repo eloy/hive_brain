@@ -14,14 +14,14 @@ defmodule HiveBrain.MessageQueue do
     GenServer.start_link(__MODULE__, :ok, name: @server_name)
   end
 
-  def push_message(message, role, user_id) do
-    GenServer.call(@server_name, {:push_message, message, role, user_id})
+  def push_message(message, user_id, role) do
+    GenServer.call(@server_name, {:push_message, message, user_id, role})
     WorkersRepo.notify_message_available(role)
     :ok
   end
 
-  def pop_message(role, worker_ref) do
-    GenServer.call(@server_name, {:pop_message, role, worker_ref})
+  def pop_message(worker_ref, role) do
+    GenServer.call(@server_name, {:pop_message, worker_ref, role})
   end
 
   def push_response(worker_ref, response, user_id, message_id) do
@@ -40,7 +40,8 @@ defmodule HiveBrain.MessageQueue do
     {:ok, state}
   end
 
-  def handle_call({:push_message, message, role, user_id}, _from, state) do
+  def handle_call({:push_message, message, user_id, role}, _from, state) do
+    Lager.info("Message received #{role}")
     # Check if there is other message queued for the same user to replace it
     case Enum.find_index(state.queue, fn m -> m.sent == false && m.role == role && m.user_id == user_id end) do
       nil ->
@@ -58,7 +59,7 @@ defmodule HiveBrain.MessageQueue do
   end
 
 
-  def handle_call({:pop_message, role, worker_ref}, _from, state) do
+  def handle_call({:pop_message, worker_ref, role}, _from, state) do
     case Enum.find_index(state.queue, fn m -> m.sent == false && m.role == role end) do
       nil -> {:reply, :empty, state}
       index ->

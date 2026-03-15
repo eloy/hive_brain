@@ -17,7 +17,7 @@ defmodule HiveBrain.WorkerConnection do
 
   defp setup_session(socket) do
     Lager.info "Connection Started"
-    {:ok, ref} = WorkersRepo.register_worker(self(), "none")
+    {:ok, ref} = WorkersRepo.register_worker(self())
     state = %{ref: ref}
     watchdog_ping(socket, state)
     connection_loop(socket, state)

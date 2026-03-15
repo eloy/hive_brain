@@ -6,12 +6,16 @@ defmodule HiveBrain.WorkersRepo do
   @server_name :workers_repo
 
   defmodule WorkerState do
-    defstruct ref: nil, pid: nil, role: 'none', busy: false
+    defstruct ref: nil, pid: nil, role: nil, busy: false
   end
 
 
   def start_link() do
     GenServer.start_link(__MODULE__, :ok, name: @server_name)
+  end
+
+  def register_worker(pid) do
+    register_worker(pid, HiveBrain.default_role)
   end
 
   def register_worker(pid, role) do
@@ -35,6 +39,7 @@ defmodule HiveBrain.WorkersRepo do
   end
 
   defp pop_message_if_free_worker(role, state) do
+    Lager.info("pop message #{role}")
     case Enum.find_index(state.workers, fn w -> w.busy == false && w.role == role end) do
       nil -> {:busy, state}
       index ->
@@ -51,7 +56,7 @@ defmodule HiveBrain.WorkersRepo do
   end
 
   defp pop_message(worker) do
-    case MessageQueue.pop_message(worker.role, worker.ref) do
+    case MessageQueue.pop_message(worker.ref, worker.role) do
       :empty -> %{worker | busy: false}
       {:ok, message, user_id, message_id} ->
         send worker.pid, {:send_message, message, user_id, message_id}

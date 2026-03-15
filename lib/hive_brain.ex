@@ -5,6 +5,8 @@ defmodule HiveBrain do
 
   @integration_mode Application.get_env(:hive_brain, :integration_mode)
 
+  def default_role, do: "default"
+
   def register_user(user_id, source) do
     UsersRepo.register_user(user_id, source)
   end
@@ -13,8 +15,12 @@ defmodule HiveBrain do
     UsersRepo.unregister_user(user_id)
   end
 
-  def push_message(message, role, user_id) do
-    MessageQueue.push_message(message, role, user_id)
+  def push_message(message, user_id) do
+    push_message(message, user_id, default_role())
+  end
+
+  def push_message(message, user_id, role) do
+    MessageQueue.push_message(message, user_id, role)
   end
 
   def forward_response(response, source) do
