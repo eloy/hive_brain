@@ -1,5 +1,5 @@
 defmodule HiveBrain do
-  require Lager
+  require Logger
 
   alias HiveBrain.{MessageQueue, UsersRepo}
 

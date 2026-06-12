@@ -1,5 +1,5 @@
 defmodule HiveBrain.WorkersRepo do
-  require Lager
+  require Logger
   use GenServer
 
   alias HiveBrain.MessageQueue
@@ -39,7 +39,6 @@ defmodule HiveBrain.WorkersRepo do
   end
 
   defp pop_message_if_free_worker(role, state) do
-    Lager.info("pop message #{role}")
     case Enum.find_index(state.workers, fn w -> w.busy == false && w.role == role end) do
       nil -> {:busy, state}
       index ->
@@ -68,7 +67,7 @@ defmodule HiveBrain.WorkersRepo do
   #----------------------------------------------------------------------
 
   def handle_call({:register_worker, pid, role}, _from, state) do
-    Lager.info("registering worker")
+    Logger.info("registering worker")
     ref = Process.monitor(pid)
     worker = %WorkerState{ref: ref, pid: pid, role: role}
 
@@ -82,7 +81,7 @@ defmodule HiveBrain.WorkersRepo do
 
   # Calleed when the worker is disconnected
   def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
-    Lager.info("unregistering worker")
+    Logger.info("unregistering worker")
     index = Enum.find_index(state.workers, fn w -> w.ref == ref end)
     worker = Enum.at(state.workers, index)
     workers = List.delete_at(state.workers, index)
@@ -123,7 +122,7 @@ defmodule HiveBrain.WorkersRepo do
   end
 
   def terminate(reason, _state) do
-    Lager.info "Workers repo terminated with reason: #{inspect reason}"
+    Logger.info "Workers repo terminated with reason: #{inspect reason}"
   end
 
 end

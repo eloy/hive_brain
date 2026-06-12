@@ -1,6 +1,6 @@
 defmodule HiveBrain.WorkersListener do
   use Task
-  require Lager
+  require Logger
 
   def start_link(config) do
     Task.start_link(__MODULE__, :run, [config])
@@ -8,7 +8,7 @@ defmodule HiveBrain.WorkersListener do
 
 
   def run(config) do
-    Lager.info "Starting the app"
+    Logger.info "Starting the app"
     port = config["workers_port"]
     certs_root = Application.get_env(:hive_brain, :certs_root)
     cert_file = "#{certs_root}/server_cert.pem"
@@ -17,7 +17,7 @@ defmodule HiveBrain.WorkersListener do
     :ok = :ssl.start()
 
     {:ok, socket} = :ssl.listen(port, [:binary, packet: 2, active: true, reuseaddr: true, secure_renegotiate: true, certfile: cert_file, keyfile: key_file])
-    Lager.info "Accepting connections on port #{port}"
+    Logger.info "Accepting connections on port #{port}"
     loop_acceptor(socket)
   end
 

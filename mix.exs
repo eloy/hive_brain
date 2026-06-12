@@ -14,7 +14,7 @@ defmodule HiveBrain.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger, :ssl, :lager, :poison],
+      extra_applications: [:logger, :ssl, :poison],
       mod: {HiveBrain.Application, []}
     ]
   end
@@ -22,8 +22,6 @@ defmodule HiveBrain.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:lager, github: "basho/lager", override: true},
-      {:exlager, github: "khia/exlager"},
       {:poison, "~> 6.0"},
       {:yaml_elixir, "~> 2.9"}
     ]

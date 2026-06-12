@@ -1,5 +1,5 @@
 defmodule HiveBrain.UsersRepo do
-  require Lager
+  require Logger
   use GenServer
 
   alias HiveBrain.MessageQueue
@@ -37,7 +37,7 @@ defmodule HiveBrain.UsersRepo do
   #----------------------------------------------------------------------
 
   def handle_call({:register_user, user_id, source}, _from, state) do
-    Lager.info("registering user: #{user_id} #{inspect(source)}")
+    Logger.info("registering user: #{user_id} #{inspect(source)}")
     user = %UserState{user_id: user_id, source: source}
     users = [user | state.users]
     state = %{state | users: users}
@@ -50,7 +50,7 @@ defmodule HiveBrain.UsersRepo do
     case Enum.find_index(state.users, fn u -> u.user_id == user_id end) do
       nil -> {:reply, :not_found, state}
       index ->
-        Lager.info("unregistering user #{user_id}")
+        Logger.info("unregistering user #{user_id}")
         users = List.delete_at(state.users, index)
         state = %{state | users: users}
         {:reply, :ok, state}

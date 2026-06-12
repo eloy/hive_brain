@@ -1,5 +1,5 @@
 defmodule HiveBrain.WorkerConnection do
-  require Lager
+  require Logger
   alias HiveBrain.WorkersRepo
   @watchdog_delay 10000
 
@@ -7,16 +7,16 @@ defmodule HiveBrain.WorkerConnection do
     try do
       case :ssl.handshake(socket) do
         {:ok, socket} -> setup_session(socket)
-        error -> Lager.info "Connection error: #{inspect(error)}"
+        error -> Logger.info "Connection error: #{inspect(error)}"
       end
     rescue
-      e in RuntimeError -> Lager.info(e.message)
+      e in RuntimeError -> Logger.info(e.message)
     end
   end
 
 
   defp setup_session(socket) do
-    Lager.info "Connection Started"
+    Logger.info "Connection Started"
     {:ok, ref} = WorkersRepo.register_worker(self())
     state = %{ref: ref}
     watchdog_ping(socket, state)
@@ -29,21 +29,21 @@ defmodule HiveBrain.WorkerConnection do
   end
 
   defp watchdog_ping(socket, state) do
-    # Lager.info "Sending watchdog message"
+    # Logger.info "Sending watchdog message"
     case send_msg socket, %{action: :ping} do
       :ok -> Process.send_after self(), :watchdog_ping, @watchdog_delay
       {:error, :closed} ->
-        Lager.info "Wathdog detected connection closed"
+        Logger.info "Wathdog detected connection closed"
     end
   end
 
   defp connection_loop(socket, state) do
     receive do
       {:ssl, socket, message} ->
-        # Lager.info "message received #{inspect(data)}"
+        # Logger.info "message received #{inspect(data)}"
         case Poison.decode(message) do
           {:error, error} ->
-            Lager.info "Invalid message received: #{message} #{inspect(error)}"
+            Logger.info "Invalid message received: #{message} #{inspect(error)}"
             connection_loop(socket, state)
 
           {:ok, data} ->
@@ -53,10 +53,10 @@ defmodule HiveBrain.WorkerConnection do
 
 
       {:ssl_closed, _} ->
-        Lager.info "connection closed"
+        Logger.info "connection closed"
 
       {:ssl_error, _} ->
-        Lager.info "ssl error"
+        Logger.info "ssl error"
 
       :disconnect ->
         :ssl.close(socket)
@@ -66,13 +66,13 @@ defmodule HiveBrain.WorkerConnection do
         connection_loop(socket, state)
 
       {:send_message, payload, user_id, message_id} ->
-        Lager.info "Sending message: #{inspect(payload)}"
-        message = %{action: :inference, message: payload, user_id: user_id, message_id: message_id}
+        # Logger.info "Sending message: #{inspect(payload)}"
+        message = %{payload: payload, user_id: user_id, message_id: message_id}
         :ok = send_msg(socket, message)
         connection_loop(socket, state)
 
       other ->
-        Lager.info "Other: #{inspect(other)}"
+        Logger.info "Other: #{inspect(other)}"
         connection_loop(socket, state)
     end
   end
@@ -80,14 +80,14 @@ defmodule HiveBrain.WorkerConnection do
   defp handle_message(%{"action" => "ping"}, _socket, state), do: {:ok, state}
 
   defp handle_message(msg=%{"action" => "response", "message" => message, "user_id" => user_id, "message_id" => message_id}, _socket, state) do
-    # Lager.info "Response Received: #{inspect(message)}"
+    # Logger.info "Response Received: #{inspect(message)}"
     WorkersRepo.forward_response(state.ref, message, user_id, message_id)
     {:ok, state}
   end
 
 
   defp handle_message(msg=%{"action" => action}, _socket, state) do
-    Lager.info "Invalid action: #{action} #{inspect(msg)}"
+    Logger.info "Invalid action: #{action} #{inspect(msg)}"
     {:ok, state}
   end
 

@@ -1,5 +1,5 @@
 defmodule HiveBrain.MessageQueue do
-  require Lager
+  require Logger
   use GenServer
 
   alias HiveBrain.{WorkersRepo, UsersRepo}
@@ -41,7 +41,6 @@ defmodule HiveBrain.MessageQueue do
   end
 
   def handle_call({:push_message, message, user_id, role}, _from, state) do
-    Lager.info("Message received #{role}")
     # Check if there is other message queued for the same user to replace it
     case Enum.find_index(state.queue, fn m -> m.sent == false && m.role == role && m.user_id == user_id end) do
       nil ->
@@ -127,7 +126,7 @@ defmodule HiveBrain.MessageQueue do
   end
 
   def terminate(reason, _state) do
-    Lager.info "Messages Queue terminated with reason: #{inspect reason}"
+    Logger.info "Messages Queue terminated with reason: #{inspect reason}"
   end
 
 end
