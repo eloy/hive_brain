@@ -12,7 +12,7 @@ defmodule HiveBrain.Application do
     children = [
       {Task.Supervisor, name: HiveBrain.TaskSupervisor},
       %{id: WorkersRepo, start: {HiveBrain.WorkersRepo, :start_link, []}},
-      %{id: UsersRepo, start: {HiveBrain.UsersRepo, :start_link, []}},
+      %{id: ClientsRepo, start: {HiveBrain.ClientsRepo, :start_link, []}},
       %{id: MessageQueue, start: {HiveBrain.MessageQueue, :start_link, []}},
       # %{id: WorkersListener, start: {HiveBrain.WorkersListener, :start_link, [config]}}
       HiveBrain.WorkersListener.child_spec(config)

@@ -1,26 +1,29 @@
 defmodule HiveBrain do
   require Logger
 
-  alias HiveBrain.{MessageQueue, UsersRepo}
+  alias HiveBrain.{MessageQueue, ClientsRepo}
 
   @integration_mode Application.get_env(:hive_brain, :integration_mode)
 
   def default_role, do: "default"
 
-  def register_user(user_id, source) do
-    UsersRepo.register_user(user_id, source)
+  # client_id identifies who receives the responses of the pushed messages.
+  # Registering the same client_id again replaces the previous source
+  def register_client(client_id, source) do
+    ClientsRepo.register_client(client_id, source)
   end
 
-  def unregister_user(user_id) do
-    UsersRepo.unregister_user(user_id)
+  # Ignored if the client was registered again with another source
+  def unregister_client(client_id, source) do
+    ClientsRepo.unregister_client(client_id, source)
   end
 
-  def push_message(message, user_id) do
-    push_message(message, user_id, default_role())
+  def push_message(message, client_id) do
+    push_message(message, client_id, default_role())
   end
 
-  def push_message(message, user_id, role) do
-    MessageQueue.push_message(message, user_id, role)
+  def push_message(message, client_id, role) do
+    MessageQueue.push_message(message, client_id, role)
   end
 
   def forward_response(response, source) do

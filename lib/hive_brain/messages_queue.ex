@@ -2,20 +2,25 @@ defmodule HiveBrain.MessageQueue do
   require Logger
   use GenServer
 
-  alias HiveBrain.{WorkersRepo, UsersRepo}
+  alias HiveBrain.{WorkersRepo, ClientsRepo}
 
   defmodule MessageState do
-    defstruct id: nil, message: nil, response: nil, role: nil, ts: nil, sent: false, user_id: nil, worker_ref: nil
+    defstruct id: nil, message: nil, response: nil, role: nil, ts: nil, sent: false, client_id: nil, worker_ref: nil
   end
 
   @server_name :message_queue
+
+  # Responses not delivered because the client isn't registered are kept for a
+  # while in case it registers again, then removed (ts is when it was received)
+  @response_ttl 10 * 60
+  @expire_responses_delay 60 * 1000
 
   def start_link() do
     GenServer.start_link(__MODULE__, :ok, name: @server_name)
   end
 
-  def push_message(message, user_id, role) do
-    GenServer.call(@server_name, {:push_message, message, user_id, role})
+  def push_message(message, client_id, role) do
+    GenServer.call(@server_name, {:push_message, message, client_id, role})
     WorkersRepo.notify_message_available(role)
     :ok
   end
@@ -24,8 +29,8 @@ defmodule HiveBrain.MessageQueue do
     GenServer.call(@server_name, {:pop_message, worker_ref, role})
   end
 
-  def push_response(worker_ref, response, user_id, message_id) do
-    GenServer.call(@server_name, {:push_response, worker_ref, response, user_id, message_id})
+  def push_response(worker_ref, response, client_id, message_id) do
+    GenServer.call(@server_name, {:push_response, worker_ref, response, client_id, message_id})
   end
 
   def worker_disconnected(worker_ref) do
@@ -36,15 +41,27 @@ defmodule HiveBrain.MessageQueue do
   #----------------------------------------------------------------------
 
   def init(:ok) do
+    Process.send_after(self(), :expire_responses, @expire_responses_delay)
     state = %{queue: [], next_id: 1}
     {:ok, state}
   end
 
-  def handle_call({:push_message, message, user_id, role}, _from, state) do
-    # Check if there is other message queued for the same user to replace it
-    case Enum.find_index(state.queue, fn m -> m.sent == false && m.role == role && m.user_id == user_id end) do
+
+  def handle_info(:expire_responses, state) do
+    Process.send_after(self(), :expire_responses, @expire_responses_delay)
+    limit = System.os_time(:second) - @response_ttl
+    queue = Enum.reject(state.queue, fn m -> m.response != nil && m.ts < limit end)
+    expired = length(state.queue) - length(queue)
+    if expired > 0, do: Logger.info("Expired #{expired} undelivered responses")
+    {:noreply, %{state | queue: queue}}
+  end
+
+
+  def handle_call({:push_message, message, client_id, role}, _from, state) do
+    # Check if there is other message queued for the same client to replace it
+    case Enum.find_index(state.queue, fn m -> m.sent == false && m.role == role && m.client_id == client_id end) do
       nil ->
-        message_state = %MessageState{id: state.next_id, message: message, role: role, user_id: user_id, ts: System.os_time(:second)}
+        message_state = %MessageState{id: state.next_id, message: message, role: role, client_id: client_id, ts: System.os_time(:second)}
         queue = [message_state | state.queue]
         state = %{state | queue: queue, next_id: state.next_id + 1}
         {:reply, :ok, state}
@@ -67,14 +84,14 @@ defmodule HiveBrain.MessageQueue do
         queue = List.replace_at(state.queue, index, message_state)
         state = %{state | queue: queue}
 
-        {:reply, {:ok, message_state.message, message_state.user_id, message_state.id}, state}
+        {:reply, {:ok, message_state.message, message_state.client_id, message_state.id}, state}
     end
   end
 
-  def handle_info({:pop_responses, user_id}, state) do
-    messages = Enum.filter(state.queue, fn m -> m.user_id == user_id && m.response != nil end)
+  def handle_info({:pop_responses, client_id}, state) do
+    messages = Enum.filter(state.queue, fn m -> m.client_id == client_id && m.response != nil end)
     state = Enum.reduce(messages, state, fn(message, state) ->
-      case UsersRepo.forward_response(message.user_id, message.response) do
+      case ClientsRepo.forward_response(message.client_id, message.response) do
         :not_found -> state
         :ok ->
           index = Enum.find_index(state.queue, fn m -> m.id == message.id end)
@@ -88,10 +105,10 @@ defmodule HiveBrain.MessageQueue do
   end
 
 
-  def handle_call({:push_response, worker_ref, response, user_id, message_id}, _from, state) do
-    case UsersRepo.forward_response(user_id, response) do
+  def handle_call({:push_response, worker_ref, response, client_id, message_id}, _from, state) do
+    case ClientsRepo.forward_response(client_id, response) do
       :ok ->
-        case Enum.find_index(state.queue, fn m -> m.id == message_id && m.user_id == user_id end) do
+        case Enum.find_index(state.queue, fn m -> m.id == message_id && m.client_id == client_id end) do
           nil -> {:reply, :ok, state}
           index ->
             message_state = Enum.at(state.queue, index)
@@ -101,11 +118,11 @@ defmodule HiveBrain.MessageQueue do
 
         end
       :not_found ->
-        case Enum.find_index(state.queue, fn m -> m.id == message_id && m.user_id == user_id end) do
+        case Enum.find_index(state.queue, fn m -> m.id == message_id && m.client_id == client_id end) do
           nil -> {:reply, :ok, state}
           index ->
             message_state = Enum.at(state.queue, index)
-            message_state = %{message_state | response: response}
+            message_state = %{message_state | response: response, ts: System.os_time(:second)}
             queue = List.replace_at(state.queue, index, message_state)
             state = %{state | queue: queue}
             {:reply, :ok, state}

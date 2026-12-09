@@ -26,8 +26,8 @@ defmodule HiveBrain.WorkersRepo do
     GenServer.call(@server_name, {:notify_message_available, role})
   end
 
-  def forward_response(worker_ref, message, user_id, message_id) do
-    GenServer.call(@server_name, {:forward_response, worker_ref, message, user_id, message_id})
+  def forward_response(worker_ref, message, client_id, message_id) do
+    GenServer.call(@server_name, {:forward_response, worker_ref, message, client_id, message_id})
   end
 
   # callbacks
@@ -54,12 +54,13 @@ defmodule HiveBrain.WorkersRepo do
 
   end
 
+  # A worker handles one message at a time: it stays busy until it responds
   defp pop_message(worker) do
     case MessageQueue.pop_message(worker.ref, worker.role) do
       :empty -> %{worker | busy: false}
-      {:ok, message, user_id, message_id} ->
-        send worker.pid, {:send_message, message, user_id, message_id}
-        worker
+      {:ok, message, client_id, message_id} ->
+        send worker.pid, {:send_message, message, client_id, message_id}
+        %{worker | busy: true}
     end
   end
 
@@ -99,11 +100,11 @@ defmodule HiveBrain.WorkersRepo do
     {:reply, reply, state}
   end
 
-  def handle_call({:forward_response, worker_ref, response, user_id, message_id}, _from, state) do
+  def handle_call({:forward_response, worker_ref, response, client_id, message_id}, _from, state) do
     case Enum.find_index(state.workers, fn w -> w.ref == worker_ref end) do
       nil -> {:reply, :error, state}
       index ->
-        MessageQueue.push_response(worker_ref, response, user_id, message_id)
+        MessageQueue.push_response(worker_ref, response, client_id, message_id)
         worker = Enum.at(state.workers, index)
 
         # Forward a new message or set the state as not busy

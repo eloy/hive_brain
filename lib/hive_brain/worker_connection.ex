@@ -65,9 +65,9 @@ defmodule HiveBrain.WorkerConnection do
         watchdog_ping(socket, state)
         connection_loop(socket, state)
 
-      {:send_message, payload, user_id, message_id} ->
+      {:send_message, payload, client_id, message_id} ->
         # Logger.info "Sending message: #{inspect(payload)}"
-        message = %{payload: payload, user_id: user_id, message_id: message_id}
+        message = %{payload: payload, client_id: client_id, message_id: message_id}
         :ok = send_msg(socket, message)
         connection_loop(socket, state)
 
@@ -79,9 +79,18 @@ defmodule HiveBrain.WorkerConnection do
 
   defp handle_message(%{"action" => "ping"}, _socket, state), do: {:ok, state}
 
-  defp handle_message(msg=%{"action" => "response", "message" => message, "user_id" => user_id, "message_id" => message_id}, _socket, state) do
+  defp handle_message(msg=%{"action" => "response", "message" => message, "client_id" => client_id, "message_id" => message_id}, _socket, state) do
     # Logger.info "Response Received: #{inspect(message)}"
-    WorkersRepo.forward_response(state.ref, message, user_id, message_id)
+    WorkersRepo.forward_response(state.ref, message, client_id, message_id)
+    {:ok, state}
+  end
+
+  # The worker couldn't process the message: the client gets an error response
+  # and the worker is freed, so the message isn't retried
+  defp handle_message(%{"action" => "error", "client_id" => client_id, "message_id" => message_id} = msg, _socket, state) do
+    reason = msg["reason"] || "worker_error"
+    Logger.info "Worker error for client #{client_id}: #{reason}"
+    WorkersRepo.forward_response(state.ref, %{"error" => reason}, client_id, message_id)
     {:ok, state}
   end
 
